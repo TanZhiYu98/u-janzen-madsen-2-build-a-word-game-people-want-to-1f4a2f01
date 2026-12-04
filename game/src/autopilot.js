@@ -1,30 +1,27 @@
 // The autopilot: picks a word for a rack, used only by the screenshot
-// scenes, never during real play. Two styles: 'best' plays the strongest
-// word it can find, 'hurried' grabs the first short word and lets tiles burn,
-// so the play scene shows red and ash tiles like a real mid-round.
-import { RELIGHT_LEN, RESCUE_BONUS, VALUES } from './config.js';
-import { candidates } from './dictionary.js';
+// scenes, never during real play. Natural play favors familiar words and rescues.
+import { RELIGHT_LEN } from './config.js';
+import { candidates, familiarRank, isFamiliar } from './dictionary.js';
 
 /** Points a word would score from this rack, counting rescues. */
 function scoreWord(round, word) {
-  const live = round.liveTiles();
+  const live = round.liveTiles().sort((a, b) => a.wick - b.wick);
   const used = new Set();
-  let base = 0;
-  let rescues = 0;
   for (const ch of word) {
     const tile = live.find((t) => t.letter === ch && !used.has(t.id));
-    if (!tile) return -1;
     used.add(tile.id);
-    base += VALUES[ch] ?? 1;
-    if (tile.wick === 1) rescues += 1;
   }
-  return base * (word.length - 2) + rescues * RESCUE_BONUS;
+  return round.scoreTurn(used);
+}
+
+function unplayedWords(round) {
+  const letters = round.liveTiles().map((tile) => tile.letter).join('');
+  return candidates(letters).filter((word) => !round.state.played.has(word));
 }
 
 export function chooseWord(round, style) {
-  const letters = round.liveTiles().map((tile) => tile.letter).join('');
-  const played = round.state.played;
-  const list = candidates(letters).filter((word) => !played.has(word));
+  const words = unplayedWords(round);
+  const list = style === 'natural' ? words.filter(isFamiliar) : words;
   if (list.length === 0) return null;
   if (style === 'hurried') {
     // The shortest words first, alphabetical among them: quick, careless play.
@@ -35,19 +32,33 @@ export function chooseWord(round, style) {
     return shortest;
   }
   let bestWord = null;
-  let bestScore = -1;
+  let bestScore = -Infinity;
   const hasAsh = round.state.tiles.some((tile) => tile.ash);
   for (const word of list) {
-    const points = scoreWord(round, word);
-    if (points < 0) continue;
+    const { points, rescues } = scoreWord(round, word);
     let value = points;
     if (word.length >= RELIGHT_LEN && hasAsh) value += 15;
-    if (value > bestScore) {
+    if (style === 'natural') value += (rescues ? 8 : 0) - familiarRank(word) / 1000;
+    if (value > bestScore || (style === 'natural' && value === bestScore && word < bestWord)) {
       bestScore = value;
       bestWord = word;
     }
   }
   return bestWord;
+}
+
+export function rescuingLongWord(round) {
+  let best = null;
+  let bestPoints = -Infinity;
+  for (const word of unplayedWords(round)) {
+    if (word.length < RELIGHT_LEN || !isFamiliar(word)) continue;
+    const { points, rescues } = scoreWord(round, word);
+    if (rescues && (points > bestPoints || (points === bestPoints && word < best))) {
+      best = word;
+      bestPoints = points;
+    }
+  }
+  return best;
 }
 
 /** Type a word into the round, letter by letter, as a player would. */

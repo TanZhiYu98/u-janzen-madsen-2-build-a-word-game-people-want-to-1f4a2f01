@@ -68,7 +68,7 @@ The core problem: none of the frames show the burn race being won. The twist is 
 **Existing 11 tests stay green.** The play-shot test's assertions (red tile, ash, ≥5 words, feedback, a pick) hold by design.
 
 **New tests:**
-1. `commonWords` loads: rank-ordered, at least 3,000 words, all inside the dictionary. `isFamiliar('candle')` is true and `isFamiliar('quipu')` is false.
+1. `commonWords` loads: rank-ordered, at least 1,500 words for the hand-picked fallback (3,000 for the frequency source), all inside the dictionary. `isFamiliar('candle')` is true and `isFamiliar('quipu')` is false.
 2. `'natural'` only returns familiar words and plays them across 10 seeded turns.
 3. `preview()` doesn't mutate state (deepEqual before and after). It reports valid/points/rescues/relight/burnsOut, and its points equal the points `submit()` then scores.
 4. Chain: two consecutive rescuing words give +10 and then +20. A Pass resets the chain to 0.

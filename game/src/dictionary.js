@@ -1,11 +1,21 @@
 // The dictionary: the word list from words.js, held once as a Set for
 // lookups and once as an array for the autopilot's scans. No DOM here, so
 // the node tests can import this module directly.
-import { MAX_LEN, MIN_LEN } from './config.js';
+import { FAMILIAR_RANK, MAX_LEN, MIN_LEN } from './config.js';
+import { COMMON } from './commonWords.min.js';
 import { WORDS } from './words.min.js';
 
 export const WORD_ARRAY = WORDS.split(' ');
 const WORD_SET = new Set(WORD_ARRAY);
+const RANK = new Map(COMMON.split(' ').map((word, rank) => [word, rank]));
+
+export function familiarRank(word) {
+  return RANK.get(String(word).toLowerCase()) ?? Infinity;
+}
+
+export function isFamiliar(word) {
+  return familiarRank(word) < FAMILIAR_RANK;
+}
 
 /** True when the word is in the list (case-insensitive). */
 export function isWord(word) {

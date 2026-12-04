@@ -3,7 +3,7 @@
 // one), and the renderer paints what is there. The game moves between four
 // screens: title, play, paused and round over.
 //
-// ?seed=N fixes the deal. ?shot=start|play|end (with &seed=N) stages that
+// ?seed=N fixes the deal. ?shot=start|play|rescue|end (with &seed=N) stages that
 // scene instead of running the loop, paints it twice and sets
 // window.__shotReady for a screenshot.
 import { BEST_KEY, STEP } from './config.js';

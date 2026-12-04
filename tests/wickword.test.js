@@ -3,11 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRandom } from '../game/src/random.js';
-import { WORD_ARRAY, candidates, isWord } from '../game/src/dictionary.js';
+import { WORD_ARRAY, candidates, familiarRank, isFamiliar, isWord } from '../game/src/dictionary.js';
+import { COMMON } from '../game/src/commonWords.min.js';
 import { createRound } from '../game/src/round.js';
 import { chooseWord, spell } from '../game/src/autopilot.js';
 import { stageShot } from '../game/src/shots.js';
-import { VALUES } from '../game/src/config.js';
+import { RESCUE_BONUS, VALUES } from '../game/src/config.js';
 
 test('dictionary loads: more than 15k words, all a-z, 3-8 letters', () => {
   assert.ok(WORD_ARRAY.length > 15000, `only ${WORD_ARRAY.length} words`);
@@ -166,4 +167,107 @@ test('shot start stages the title', () => {
   const scene = stageShot('start', 1);
   assert.equal(scene.screen, 'title');
   assert.equal(stageShot('bogus', 1).screen, 'title');
+});
+
+test('the vendored fallback contains at least 1,500 ranked dictionary words', () => {
+  const words = COMMON.split(' ');
+  assert.ok(words.length >= 1500);
+  for (const [rank, word] of words.entries()) {
+    assert.match(word, /^[a-z]{3,8}$/);
+    assert.ok(isWord(word), word);
+    assert.equal(familiarRank(word), rank);
+  }
+  assert.ok(isFamiliar('CANDLE'));
+  assert.ok(!isFamiliar('quipu'));
+  assert.ok(isWord('quipu'));
+});
+
+test('natural play submits only familiar words across ten seeded turns', () => {
+  const round = createRound(createRandom(1));
+  for (let i = 0; i < 10; i += 1) {
+    assert.ok(!round.state.over);
+    const word = chooseWord(round, 'natural');
+    if (!word) {
+      round.pass();
+      continue;
+    }
+    assert.ok(isFamiliar(word), word);
+    spell(round, word);
+    round.submit();
+    assert.equal(round.state.words.at(-1).word, word);
+  }
+  assert.ok(round.state.words.length > 0);
+});
+
+test('preview is pure and reports the score, saves, burns and relight', () => {
+  const round = createRound(createRandom(1));
+  for (const [i, tile] of round.state.tiles.entries()) {
+    tile.letter = 'candleqx'[i];
+    tile.wick = i === 0 || i === 6 ? 1 : 4;
+  }
+  const burned = round.state.tiles[6].id;
+  spell(round, 'candle');
+  const before = structuredClone(round.state);
+  const points = [...'candle'].reduce((sum, ch) => sum + VALUES[ch], 0) * 4 + RESCUE_BONUS;
+  assert.deepEqual(round.preview(), {
+    ok: true, word: 'candle', points, rescues: 1, chainNext: 1,
+    burnsOut: [burned], relights: true, savedLetters: ['c'],
+  });
+  assert.deepEqual(round.state, before);
+  round.submit();
+  assert.equal(round.state.words[0].points, points);
+  assert.equal(round.state.words[0].relit, true);
+});
+
+test('consecutive rescues increase the bonus up to ×3 and a pass resets it', () => {
+  const round = createRound(createRandom(2));
+  for (const [turn, word] of ['cat', 'dog', 'sun', 'pen'].entries()) {
+    for (const [i, tile] of round.state.tiles.entries()) {
+      tile.letter = word[i] ?? 'z';
+      tile.wick = i === 0 ? 1 : 5;
+    }
+    spell(round, word);
+    round.submit();
+    const chain = Math.min(turn + 1, 3);
+    const base = [...word].reduce((sum, ch) => sum + VALUES[ch], 0);
+    assert.equal(round.state.words.at(-1).points, base + chain * RESCUE_BONUS);
+    assert.equal(round.state.chain, chain);
+  }
+  round.pass();
+  assert.equal(round.state.chain, 0);
+  assert.equal(round.state.bestChain, 3);
+});
+
+test('play shot has a healthy rack and previews a familiar rescue and relight', () => {
+  const { round } = stageShot('play', 1);
+  assert.ok(round.liveTiles().filter((tile) => tile.wick >= 3).length >= 4);
+  const preview = round.preview();
+  assert.ok(preview?.ok);
+  assert.ok(preview.word.length >= 5 && isFamiliar(preview.word));
+  assert.ok(preview.rescues >= 1);
+  assert.equal(preview.relights, true);
+  assert.ok(round.state.words.every(({ word }) => isFamiliar(word)));
+});
+
+test('rescue shot records saved and relit slots immediately after submission', () => {
+  const { round: { state } } = stageShot('rescue', 1);
+  assert.ok(state.lastTurn.saved.length > 0);
+  assert.ok(state.lastTurn.relit >= 0);
+  assert.equal(state.feedback.kind, 'good');
+  assert.equal(state.feedback.age, 0);
+  assert.ok(state.chain > 0);
+});
+
+test('end shot has a real burnout and relight and only familiar words', () => {
+  const { round } = stageShot('end', 1);
+  assert.ok(round.state.burned >= 1);
+  assert.ok(round.state.relit >= 1);
+  assert.ok(isFamiliar(round.bestWord().word));
+  assert.ok(round.state.words.every(({ word }) => isFamiliar(word)));
+});
+
+test('play, rescue and end stagings are deterministic', () => {
+  for (const shot of ['play', 'rescue', 'end']) {
+    assert.deepEqual(stageShot(shot, 1).round.state, stageShot(shot, 1).round.state, shot);
+  }
 });

@@ -1,61 +1,65 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one plays the real
-// rules forward from a fresh round for a fixed number of turns, steered by the
-// autopilot, so the frame is what a short game really looks like and the same
-// seed always gives the same frame. No clock and no Math.random in this path.
+// Screenshot scenes play the real rules with a fixed seed and clock.
 import { createRandom } from './random.js';
 import { createRound } from './round.js';
-import { chooseWord, spell } from './autopilot.js';
+import { chooseWord, rescuingLongWord, spell } from './autopilot.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
-/**
- * Stage the named scene from a seed and return the screen to draw over it
- * plus the round that plays it. Any unknown name stages the title scene.
- */
-export function stageShot(name, seed) {
-  const round = createRound(createRandom(seed));
-  if (name !== 'play' && name !== 'end') {
-    return { screen: SCREEN_TITLE, round, best: 0 };
+const PASS_EVERY = 5;
+
+function playTurn(round, forcePass = false) {
+  const word = forcePass ? null : chooseWord(round, 'natural');
+  if (word) {
+    spell(round, word);
+    round.submit();
+  } else {
+    round.pass();
   }
-  if (name === 'play') {
-    for (let turn = 0; turn < 7; turn += 1) {
-      const word = chooseWord(round, turn % 3 === 2 ? 'hurried' : 'best');
-      if (word === null) round.pass();
-      else {
-        spell(round, word);
-        round.submit();
-      }
-      round.tick(9);
-      if (round.state.over) break;
+  round.tick(7);
+}
+
+function stageMidGame(seed) {
+  let round = createRound(createRandom(seed));
+  let bestTurn = 0;
+  let bestScore = -Infinity;
+  for (let turn = 1; turn <= 14; turn += 1) {
+    playTurn(round, turn === 2);
+    const { tiles, words, over } = round.state;
+    if (over) break;
+    const ash = tiles.some((tile) => tile.ash);
+    const red = round.liveTiles().some((tile) => tile.wick === 1);
+    const healthy = round.liveTiles().filter((tile) => tile.wick >= 3).length;
+    const rescue = red && rescuingLongWord(round) !== null;
+    if (words.length >= 5 && ash && red && healthy >= 4 && rescue) return round;
+    const score = 3 * Number(ash) + 3 * Number(red) + healthy + Math.min(words.length, 6) + 5 * Number(rescue);
+    if (score > bestScore) {
+      bestTurn = turn;
+      bestScore = score;
     }
-    // Make sure the frame shows the burn: at least one tile on its last wick
-    // and one ash slot, as a real mid-round would.
-    for (let extra = 0; extra < 4; extra += 1) {
-      const hasRed = round.state.tiles.some((tile) => !tile.ash && tile.wick === 1);
-      const hasAsh = round.state.tiles.some((tile) => tile.ash);
-      if ((hasRed && hasAsh) || round.state.over) break;
-      round.pass();
-      round.tick(9);
-    }
-    // Leave a word half typed, so the word line shows play in progress.
-    const next = chooseWord(round, 'best');
-    if (next !== null) {
-      round.clear();
-      for (const ch of next.slice(0, 3)) round.typeLetter(ch);
+  }
+  round = createRound(createRandom(seed));
+  for (let turn = 1; turn <= bestTurn; turn += 1) playTurn(round, turn === 2);
+  return round;
+}
+
+export function stageShot(name, seed) {
+  if (name === 'play' || name === 'rescue') {
+    const round = stageMidGame(seed);
+    const word = rescuingLongWord(round) ?? chooseWord(round, 'natural');
+    if (word) {
+      spell(round, word);
+      if (name === 'rescue') round.submit();
     }
     return { screen: SCREEN_PLAY, round, best: round.state.score };
   }
-  // End: play until the round ends, hurried every fourth turn so it ends by
-  // snuffing out rather than only by the clock.
-  let turn = 0;
-  while (!round.state.over && turn < 60) {
-    const word = chooseWord(round, turn % 4 === 3 ? 'hurried' : 'best');
-    if (word === null) round.pass();
-    else {
-      spell(round, word);
-      round.submit();
+
+  const round = createRound(createRandom(seed));
+  if (name === 'end') {
+    for (let turn = 1; turn <= 60 && !round.state.over; turn += 1) {
+      if (turn % PASS_EVERY === 0) round.pass();
+      else playTurn(round);
+      round.tick(8);
     }
-    round.tick(8);
-    turn += 1;
+    return { screen: SCREEN_OVER, round, best: round.state.score };
   }
-  return { screen: SCREEN_OVER, round, best: round.state.score };
+  return { screen: SCREEN_TITLE, round, best: 0 };
 }

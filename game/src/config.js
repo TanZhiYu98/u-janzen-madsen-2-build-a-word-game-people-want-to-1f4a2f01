@@ -7,6 +7,8 @@ export const MIN_LEN = 3;
 export const MAX_LEN = 8;
 export const RELIGHT_LEN = 5;
 export const RESCUE_BONUS = 10;
+export const CHAIN_MAX = 3;
+export const FAMILIAR_RANK = 6000;
 export const BURN_PENALTY = 10;
 export const MIN_LIVE = 3;
 export const STEP = 1 / 60;
@@ -33,7 +35,10 @@ export const VOWELS = 'aeiou';
 // Candle palette: the wick colours run from calm amber at 5 down to urgent
 // red at 1, so the danger of a tile reads at a glance.
 export const COLORS = {
-  bg: '#171310',
+  bgGlow: '#3a2414',
+  bgEdge: '#0f0a07',
+  flame: { core: '#fff2c4', mid: '#ffb43c', edge: '#ff5a1f' },
+  smoke: 'rgba(180,160,140,0.35)',
   panel: '#221b16',
   panelEdge: '#3a2f26',
   text: '#f5e9d3',
